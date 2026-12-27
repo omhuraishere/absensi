@@ -78,12 +78,17 @@ button:active{background:var(--blue);color:#fff;border-color:var(--sky)}
  <section class="card" id="admin" hidden><h2>DAFTAR NAMA</h2>
   <textarea id="new" rows="3" placeholder="Nama host (satu per baris)"></textarea>
   <button class="main" id="reg">Daftarkan</button>
+  <h2 style="margin-top:16px">ATUR TARGET DIAMOND</h2>
+  <select id="tnama" style="width:100%;padding:11px;border-radius:10px;background:#20252d;color:#fff;border:1px solid var(--line);font:inherit"></select>
+  <input id="tnilai" inputmode="numeric" placeholder="Target per bulan" style="margin-top:8px">
+  <button class="main" id="tsimpan">Simpan Target</button><small id="tok" role="status"></small>
   <div class="scroll"><table id="recap"></table></div></section>
  <section class="card" id="team"><h2>NAMA TERDAFTAR</h2><div class="scroll"><table id="teamlist"></table></div></section>
  <div class="grid">
   <section class="card"><h2 id="name"></h2>
    <label for="tgl">TANGGAL</label><input id="tgl" type="date">
    <label for="hari">HARI</label><input id="hari" readonly>
+   <label for="ket">KETERANGAN</label><select id="ket" style="width:100%;padding:11px;border-radius:10px;background:#20252d;color:#fff;border:1px solid var(--line);font:inherit"><option value="">Hadir</option><option>Izin</option><option>Sakit</option><option>Absen</option></select>
    <label for="dm">DIAMOND HARI INI</label><input id="dm" inputmode="numeric" placeholder="0">
    <small id="ok" role="status" style="margin-top:10px">Tersimpan otomatis</small></section>
   <section class="card" id="sum"><h2>TOTAL DIAMOND BULAN INI</h2>
@@ -97,25 +102,49 @@ button:active{background:var(--blue);color:#fff;border-color:var(--sky)}
 </div>
 </main>
 <script>
-// Nama yang bisa masuk dari perangkat mana pun: tulis di sini
-const NAMA_AWAL=['omhuraishere','aci','ica'];
-const PASSWORD_ADMIN='Hura123@';
+// Tempel URL Web App dari Google Apps Script (berakhiran /exec)
+const API_URL='https://script.google.com/macros/s/AKfycbzQooN3X3QW5sTEMMhYRLC9Pzvdudglmv_rV4v7P2hbxCkVLmP3tUqBL5Hkf4fcmlVAfQ/exec';
 // Nomor WA tujuan rekap, format 628xxxxxxxxxx. Kosong = pilih kontak sendiri
 const NOMOR_WA='';
 const $=i=>document.getElementById(i);
 const read=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch(e){return f}};
 const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
-let extra=read('absen-nama',[]),data=read('absen-data',{}),user='',isAdmin=false,adminTab=false;
+let daftar=[],pass='',targets={},data=read('absen-data',{}),user='',isAdmin=false,adminTab=false;
 const clean=s=>s.trim().replace(/^@/,'').toLowerCase();
-let removed=read('absen-hapus',[]);
-const names=()=>[...new Set([...NAMA_AWAL,...extra])].filter(n=>!removed.includes(n));
+const names=()=>daftar;
+async function api(body){
+ const r=await fetch(API_URL,{method:'POST',body:JSON.stringify(body),keepalive:true});
+ return r.json();
+}
+// Antrean isian: tetap disimpan di HP sampai berhasil terkirim
+let jalur=Promise.resolve();
+function antre(n,t,v,jikaKosong){const q=read('absen-antre',{});q[n+'|'+t]={n,t,v,jikaKosong};write('absen-antre',q)}
+function kirim(){
+ jalur=jalur.then(async()=>{
+  for(const [k,e] of Object.entries(read('absen-antre',{}))){
+   const r=await api({aksi:'isi',...e});
+   const q=read('absen-antre',{});
+   if(JSON.stringify(q[k])===JSON.stringify(e)){delete q[k];write('absen-antre',q)}
+   if(!r.ok)$('ok').textContent=r.pesan;
+  }
+  if($('ok').textContent.startsWith('Menyimpan'))$('ok').textContent='Tersimpan di server';
+ }).catch(()=>{$('ok').textContent='Belum terkirim. Cek internet, lalu login ulang.'});
+ return jalur;
+}
 const num=s=>+String(s).replace(/\D/g,'');
 const fmt=n=>n.toLocaleString('id-ID');
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const day=t=>new Date(t+'T00:00').toLocaleDateString('id-ID',{weekday:'long'});
 const date=t=>new Date(t+'T00:00').toLocaleDateString('id-ID',{dateStyle:'medium'});
 const mine=(n,m)=>Object.entries(data[n]||{}).filter(([t])=>t.startsWith(m)).sort().reverse();
+const target=n=>targets[n]??0;
 const sum=a=>a.reduce((x,[,v])=>x+v,0);
+let ket=read('absen-ket',{});
+const ketBulan=(n,m)=>Object.entries(ket[n]||{}).filter(([t])=>t.startsWith(m));
+const hitung=(n,m,k)=>ketBulan(n,m).filter(([,v])=>v===k).length;
+const rincian=(n,m)=>['Izin','Sakit','Absen'].map(k=>k+' '+hitung(n,m,k)).join(', ');
+// Gabungan hari hadir dan hari berketerangan
+const catatan=(n,m)=>[...mine(n,m).map(([t,v])=>[t,'Hadir',v]),...ketBulan(n,m).map(([t,k])=>[t,k,0])].sort();
 function row(table,cells,head){const tr=table.insertRow();for(const c of cells){const td=document.createElement(head?'th':'td');td.append(c);tr.append(td)}}
 function button(text,key,val){const b=document.createElement('button');b.textContent=text;b.dataset[key]=val;return b}
 function draw(){
@@ -123,30 +152,33 @@ function draw(){
  $('name').textContent=user?'@'+user:'PILIH NAMA';
  $('hari').value=day(t);
  $('total').textContent=fmt(sum(list));
- $('days').textContent=list.length+' hari terisi, '+monthName(m)+'. Keseluruhan: '+fmt(sum(mine(user,'')));
+ $('days').textContent=list.length+' hari hadir, '+rincian(user,m)+', '+monthName(m)+'. Keseluruhan: '+fmt(sum(mine(user,'')));
  drawArchive();
  $('hist').textContent='';
  const values=data[user]||{};let total=0;
  row($('hist'),['HARI / TANGGAL','DIAMOND',''],true);
- for(let i=0;i<7;i++){const k=shift(week,i),has=k in values;if(has)total+=values[k];
-  row($('hist'),[day(k)+', '+new Date(k+'T00:00').toLocaleDateString('id-ID',{day:'numeric',month:'short'}),has?fmt(values[k]):'—',button(has?'Ubah':'Isi','edit',k)]);if(k===t)$('hist').rows[i+1].classList.add('sel')}
+ for(let i=0;i<7;i++){const k=shift(week,i),has=k in values,st=ket[user]?.[k];if(has)total+=values[k];
+  row($('hist'),[day(k)+', '+new Date(k+'T00:00').toLocaleDateString('id-ID',{day:'numeric',month:'short'}),st||(has?fmt(values[k]):'—'),button(has||st?'Ubah':'Isi','edit',k)]);if(k===t)$('hist').rows[i+1].classList.add('sel')}
  row($('hist'),['TOTAL MINGGU INI',fmt(total),'']);$('hist').rows[8].style.fontWeight=800;
  $('range').textContent=date(week)+' – '+date(shift(week,6));
  $('log').textContent='';
  row($('log'),['WAKTU ISI','TANGGAL ABSEN','DIAMOND'],true);
- for(const e of read('absen-log',[]).filter(e=>e.n===user&&e.t.startsWith(m)))row($('log'),[e.at,date(e.t),e.v===null?'Dihapus':fmt(e.v)]);
+ for(const e of read('absen-log',[]).filter(e=>e.n===user&&e.t.startsWith(m)))row($('log'),[e.at,date(e.t),e.k||(e.v===null?'Dihapus':fmt(e.v))]);
  $('team').hidden=isAdmin;$('teamlist').textContent='';
- row($('teamlist'),['NAMA','DIAMOND BULAN INI'],true);
- for(const n of names())row($('teamlist'),['@'+n,fmt(sum(mine(n,m)))]);
+ row($('teamlist'),['NAMA','DIAMOND BULAN INI','TARGET','HADIR','SAKIT','IZIN','ABSEN'],true);
+ for(const n of names())row($('teamlist'),['@'+n,fmt(sum(mine(n,m))),fmt(target(n)),mine(n,m).length,hitung(n,m,'Sakit'),hitung(n,m,'Izin'),hitung(n,m,'Absen')]);
  $('recap').textContent='';
- if(isAdmin){row($('recap'),['NAMA','HARI','TOTAL DIAMOND',''],true);
-  for(const n of names()){const l=mine(n,m);const pilih=button('@'+n,'pick',n);if(n===user)pilih.className='on';row($('recap'),[pilih,l.length,fmt(sum(l)),button('Hapus','del',n)])}}
+ const dipilih=$('tnama').value;
+ $('tnama').replaceChildren(new Option('Semua host',''),...names().map(n=>new Option('@'+n,n)));
+ $('tnama').value=names().includes(dipilih)?dipilih:'';
+ if(isAdmin){row($('recap'),['NAMA','HADIR','SAKIT','IZIN','ABSEN','TOTAL DIAMOND','TARGET',''],true);
+  for(const n of names()){const l=mine(n,m);const pilih=button('@'+n,'pick',n);if(n===user)pilih.className='on';row($('recap'),[pilih,l.length,hitung(n,m,'Sakit'),hitung(n,m,'Izin'),hitung(n,m,'Absen'),fmt(sum(l)),button(fmt(target(n)),'target',n),button('Hapus','del',n)])}}
 }
 const monthName=m=>new Date(m+'-01T12:00').toLocaleDateString('id-ID',{month:'long',year:'numeric'});
 const sentKey=m=>(isAdmin?'admin':user)+'|'+m;
 function drawArchive(){
  const who=isAdmin?names():[user],now=today().slice(0,7),sent=read('absen-terkirim',[]);
- const months=[...new Set(who.flatMap(n=>mine(n,'').map(([t])=>t.slice(0,7))))].filter(m=>m<now).sort().reverse();
+ const months=[...new Set(who.flatMap(n=>catatan(n,'').map(([t])=>t.slice(0,7))))].filter(m=>m<now).sort().reverse();
  $('arsip').textContent='';
  row($('arsip'),['BULAN','TOTAL DIAMOND','',''],true);
  for(const m of months)row($('arsip'),[monthName(m),fmt(who.reduce((x,n)=>x+sum(mine(n,m)),0)),button(sent.includes(sentKey(m))?'Kirim lagi':'Kirim WA','wa',m),button('Unduh','csv',m)]);
@@ -156,12 +188,12 @@ function drawArchive(){
 }
 // Lembar sheet (CSV) untuk Excel atau Google Sheets
 function unduh(m){
- const rows=[['NAMA','TANGGAL','HARI','DIAMOND']];
+ const rows=[['NAMA','TANGGAL','HARI','KETERANGAN','DIAMOND']];
  for(const n of isAdmin?names():[user]){
-  const nama=n.replace(/^[=+\-@\t]+/,'').replace(/[;"\r\n]/g,' '),l=mine(n,m).reverse();
+  const nama=n.replace(/^[=+\-@\t]+/,'').replace(/[;"\r\n]/g,' '),l=catatan(n,m);
   if(!l.length)continue;
-  for(const [t,v] of l)rows.push([nama,t,day(t),v]);
-  rows.push([nama,'TOTAL',l.length+' hari',sum(l)]);
+  for(const [t,k,v] of l)rows.push([nama,t,day(t),k,v]);
+  rows.push([nama,'TOTAL',mine(n,m).length+' hari hadir',rincian(n,m),sum(mine(n,m))]);
  }
  const a=document.createElement('a');
  a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
@@ -170,8 +202,8 @@ function unduh(m){
 }
 function sendWA(m){
  const lines=['REKAP ABSENSI '+monthName(m).toUpperCase()];
- if(isAdmin){for(const n of names())lines.push('@'+n+': '+fmt(sum(mine(n,m)))+' diamond ('+mine(n,m).length+' hari)')}
- else{const l=mine(user,m).reverse();lines.push('Host: @'+user,...l.map(([t,v])=>date(t)+': '+fmt(v)),'TOTAL: '+fmt(sum(l))+' diamond ('+l.length+' hari)')}
+ if(isAdmin){for(const n of names())lines.push('@'+n+': '+fmt(sum(mine(n,m)))+' diamond (Hadir '+mine(n,m).length+', '+rincian(n,m)+')')}
+ else{const l=catatan(user,m);lines.push('Host: @'+user,...l.map(([t,k,v])=>date(t)+': '+(k==='Hadir'?fmt(v):k)),'TOTAL: '+fmt(sum(mine(user,m)))+' diamond (Hadir '+mine(user,m).length+', '+rincian(user,m)+')')}
  window.open('https://wa.me/'+NOMOR_WA+'?text='+encodeURIComponent(lines.join('\n')),'_blank');
  write('absen-terkirim',[...new Set([...read('absen-terkirim',[]),sentKey(m)])]);drawArchive();
 }
@@ -186,27 +218,72 @@ function flush(){
  if(!pending)return;
  const {n,t}=pending;pending=null;
  const log=read('absen-log',[]);
- log.unshift({n,t,v:data[n]?.[t]??null,at:new Date().toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'medium'})});
- write('absen-log',log);draw();
+ log.unshift({n,t,v:data[n]?.[t]??null,k:ket[n]?.[t],at:new Date().toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'medium'})});
+ write('absen-log',log);antre(n,t,ket[n]?.[t]??data[n]?.[t]??null);kirim();draw();
 }
-function fill(){week=monday($('tgl').value||today());const v=data[user]?.[$('tgl').value];$('dm').value=v===undefined?'':fmt(v);$('dm').disabled=!user;draw()}
+function fill(){week=monday($('tgl').value||today());const v=data[user]?.[$('tgl').value];$('dm').value=v===undefined?'':fmt(v);const st=ket[user]?.[$('tgl').value]||'';$('ket').value=st;$('ket').disabled=!user;$('dm').disabled=!user||!!st;draw()}
 function tab(a){adminTab=a;$('tabA').className=a?'on':'';$('tabH').className=a?'':'on';$('lbl').textContent=a?'PASSWORD ADMIN':'NAMA TERDAFTAR';$('who').type=a?'password':'text';$('who').value=$('msg').textContent='';}
 function show(inside){$('login').hidden=inside;$('app').hidden=!inside;$('out').hidden=!inside}
-function login(){
- const v=$('who').value;
- if(adminTab?v!==PASSWORD_ADMIN:!names().includes(clean(v))){$('msg').textContent=adminTab?'Password salah.':'Nama belum terdaftar. Hubungi admin.';return}
- isAdmin=adminTab;user=isAdmin?'':clean(v);$('admin').hidden=!isAdmin;$('tgl').value=today();show(true);fill();
+async function login(){
+ const v=$('who').value,admin=adminTab;
+ if(!API_URL){$('msg').textContent='API_URL belum diisi.';return}
+ if(!v.trim())return;
+ $('go').disabled=true;$('msg').textContent='Memeriksa...';
+ try{
+  const masuk=admin?{aksi:'masuk',pass:v}:{aksi:'masuk',nama:clean(v)};
+  let r=await api(masuk);
+  if(!r.ok){$('msg').textContent=r.pesan;return}
+  // Sekali saja: pindahkan data lama yang tersimpan di server
+  if(admin){
+   const lama=read('absen-nama',[]);
+   if(lama.length){r=await api({aksi:'tambah',pass:v,daftar:lama});write('absen-nama',[])}
+   for(const [n,x] of Object.entries(read('absen-target',{})))await api({aksi:'target',pass:v,daftar:[n],nilai:x});
+   write('absen-target',{});
+  }else{
+   const n=clean(v);
+   if(!read('absen-pindah-'+n,false)){
+    for(const k of ['absen-data','absen-ket'])for(const [t,x] of Object.entries(read(k,{})[n]||{}))antre(n,t,x,true);
+    write('absen-pindah-'+n,true);
+   }
+  }
+  await kirim();
+  r=await api(masuk);
+  if(!r.ok){$('msg').textContent=r.pesan;return}
+  daftar=r.daftar;targets=r.target;data=r.data;ket=r.ket;
+  // Isian yang belum terkirim tetap ditampilkan
+  for(const e of Object.values(read('absen-antre',{}))){
+   data[e.n]??={};ket[e.n]??={};delete data[e.n][e.t];delete ket[e.n][e.t];
+   if(e.v!==null)(typeof e.v==='string'?ket:data)[e.n][e.t]=e.v;
+  }
+  write('absen-data',data);write('absen-ket',ket);
+  isAdmin=admin;pass=admin?v:'';user=admin?'':clean(v);$('msg').textContent='';
+  $('admin').hidden=!isAdmin;$('tgl').value=today();show(true);fill();
+ }catch(e){$('msg').textContent='Gagal terhubung ke server. Cek internet dan API_URL.'}
+ finally{$('go').disabled=false}
 }
 $('go').onclick=login;$('who').onkeydown=e=>{if(e.key==='Enter')login()};
 $('tabH').onclick=()=>tab(false);$('tabA').onclick=()=>tab(true);
 $('out').onclick=()=>{user='';isAdmin=false;show(false);tab(false)};
 $('tgl').onchange=()=>{if(!$('tgl').value)$('tgl').value=today();fill()};
+$('ket').onchange=()=>{
+ const k=$('ket').value,t=$('tgl').value;
+ data=read('absen-data',data);ket=read('absen-ket',ket);
+ if(k&&data[user]?.[t]!==undefined){
+  if(!confirm('Diamond tanggal ini akan dihapus. Lanjutkan?')){fill();return}
+  delete data[user][t];
+ }
+ ket[user]??={};
+ if(k)ket[user][t]=k;else delete ket[user][t];
+ const a=write('absen-data',data),b=write('absen-ket',ket);
+ $('ok').textContent='Menyimpan...';
+ pending={n:user,t};flush();fill();
+};
 $('dm').oninput=()=>{
  const raw=$('dm').value.replace(/\D/g,''),t=$('tgl').value;
  data=read('absen-data',data);data[user]??={};
  if(raw)data[user][t]=+raw;else delete data[user][t];
  $('dm').value=raw?fmt(+raw):'';pending={n:user,t};
- $('ok').textContent=write('absen-data',data)?'Tersimpan otomatis':'Gagal menyimpan di browser ini';
+ write('absen-data',data);$('ok').textContent='Menyimpan...';
  draw();
 };
 $('dm').onblur=flush;$('dm').onkeydown=e=>{if(e.key==='Enter')flush()};
@@ -214,21 +291,40 @@ addEventListener('pagehide',flush);
 let start=null;
 $('weekbox').ontouchstart=e=>{start=e.touches.length===1?e.touches[0]:null};
 $('weekbox').ontouchend=e=>{if(!start)return;const x=e.changedTouches[0].clientX-start.clientX,y=e.changedTouches[0].clientY-start.clientY;start=null;if(Math.abs(x)>50&&Math.abs(x)>Math.abs(y)*1.5)move(x<0?7:-7)};
-$('reg').onclick=()=>{
- const baru=$('new').value.split(/[\n,]/).map(clean).filter(Boolean);
- extra=[...new Set([...extra,...baru])];removed=removed.filter(n=>!baru.includes(n));
- write('absen-nama',extra);write('absen-hapus',removed);$('new').value='';draw();
+$('tnilai').oninput=()=>{const v=$('tnilai').value.replace(/\D/g,'');$('tnilai').value=v?fmt(+v):'';$('tok').textContent=''};
+$('tsimpan').onclick=async()=>{
+ if(!$('tnilai').value){$('tok').textContent='Isi angka target dulu.';return}
+ const n=$('tnama').value;
+ $('tsimpan').disabled=true;
+ if(await ubahDaftar({aksi:'target',daftar:n?[n]:names(),nilai:num($('tnilai').value)})){
+  $('tok').textContent='Target '+(n?'@'+n:'semua host')+' tersimpan di server.';$('tnilai').value='';draw();
+ }
+ $('tsimpan').disabled=false;
 };
-function hapus(n){
+async function ubahDaftar(body){
+ try{
+  const r=await api({...body,pass});
+  if(!r.ok){alert(r.pesan);return false}
+  daftar=r.daftar;targets=r.target;return true;
+ }catch(e){alert('Gagal terhubung ke server. Coba lagi.');return false}
+}
+$('reg').onclick=async()=>{
+ const baru=$('new').value.split(/[\n,]/).map(clean).filter(Boolean);
+ if(!baru.length)return;
+ $('reg').disabled=true;
+ if(await ubahDaftar({aksi:'tambah',daftar:baru})){$('new').value='';draw()}
+ $('reg').disabled=false;
+};
+async function hapus(n){
  if(!confirm('Hapus @'+n+' dari daftar? Data diamondnya tetap tersimpan.'))return;
- extra=extra.filter(x=>x!==n);removed=[...new Set([...removed,n])];
- write('absen-nama',extra);write('absen-hapus',removed);
+ if(!await ubahDaftar({aksi:'hapus',nama:n}))return;
  if(user===n)user='';
  fill();
 }
 $('app').addEventListener('click',e=>{
  const s=e.target.dataset;
  if(s.del)hapus(s.del);
+ if(s.target){const v=prompt('Target diamond bulanan @'+s.target,target(s.target));if(v!==null)ubahDaftar({aksi:'target',daftar:[s.target],nilai:num(v)}).then(ok=>{if(ok)draw()})}
  if(s.wa)sendWA(s.wa);
  if(s.csv)unduh(s.csv);
  if(s.week)move(+s.week);
