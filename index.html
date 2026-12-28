@@ -84,6 +84,8 @@ button:active{background:var(--blue);color:#fff;border-color:var(--sky)}
   <button class="main" id="tsimpan">Simpan Target</button><small id="tok" role="status"></small>
   <div class="scroll"><table id="recap"></table></div></section>
  <section class="card" id="team"><h2>NAMA TERDAFTAR</h2><div class="scroll"><table id="teamlist"></table></div></section>
+ <section class="card"><h2>TOTAL KESELURUHAN DIAMOND</h2>
+  <div class="total"><span id="grand">0</span><small id="grandinfo"></small></div></section>
  <div class="grid">
   <section class="card"><h2 id="name"></h2>
    <label for="tgl">TANGGAL</label><input id="tgl" type="date">
@@ -152,6 +154,9 @@ function draw(){
  $('name').textContent=user?'@'+user:'PILIH NAMA';
  $('hari').value=day(t);
  $('total').textContent=fmt(sum(list));
+ const semua=k=>names().reduce((x,n)=>x+sum(mine(n,k)),0),totalBulan=semua(m);
+ $('grand').textContent=fmt(totalBulan);
+ $('grandinfo').textContent='Semua host, '+monthName(m)+'. Sepanjang waktu: '+fmt(semua(''));
  $('days').textContent=list.length+' hari hadir, '+rincian(user,m)+', '+monthName(m)+'. Keseluruhan: '+fmt(sum(mine(user,'')));
  drawArchive();
  $('hist').textContent='';
@@ -167,12 +172,14 @@ function draw(){
  $('team').hidden=isAdmin;$('teamlist').textContent='';
  row($('teamlist'),['NAMA','DIAMOND BULAN INI','TARGET','HADIR','SAKIT','IZIN','ABSEN'],true);
  for(const n of names())row($('teamlist'),['@'+n,fmt(sum(mine(n,m))),fmt(target(n)),mine(n,m).length,hitung(n,m,'Sakit'),hitung(n,m,'Izin'),hitung(n,m,'Absen')]);
+ row($('teamlist'),['TOTAL',fmt(totalBulan),fmt(names().reduce((x,n)=>x+target(n),0)),'','','','']);$('teamlist').rows[$('teamlist').rows.length-1].style.fontWeight=800;
  $('recap').textContent='';
  const dipilih=$('tnama').value;
  $('tnama').replaceChildren(new Option('Semua host',''),...names().map(n=>new Option('@'+n,n)));
  $('tnama').value=names().includes(dipilih)?dipilih:'';
  if(isAdmin){row($('recap'),['NAMA','HADIR','SAKIT','IZIN','ABSEN','TOTAL DIAMOND','TARGET',''],true);
-  for(const n of names()){const l=mine(n,m);const pilih=button('@'+n,'pick',n);if(n===user)pilih.className='on';row($('recap'),[pilih,l.length,hitung(n,m,'Sakit'),hitung(n,m,'Izin'),hitung(n,m,'Absen'),fmt(sum(l)),button(fmt(target(n)),'target',n),button('Hapus','del',n)])}}
+  for(const n of names()){const l=mine(n,m);const pilih=button('@'+n,'pick',n);if(n===user)pilih.className='on';row($('recap'),[pilih,l.length,hitung(n,m,'Sakit'),hitung(n,m,'Izin'),hitung(n,m,'Absen'),fmt(sum(l)),button(fmt(target(n)),'target',n),button('Hapus','del',n)])}
+  row($('recap'),['TOTAL','','','','',fmt(totalBulan),fmt(names().reduce((x,n)=>x+target(n),0)),'']);$('recap').rows[$('recap').rows.length-1].style.fontWeight=800}
 }
 const monthName=m=>new Date(m+'-01T12:00').toLocaleDateString('id-ID',{month:'long',year:'numeric'});
 const sentKey=m=>(isAdmin?'admin':user)+'|'+m;
@@ -202,7 +209,7 @@ function unduh(m){
 }
 function sendWA(m){
  const lines=['REKAP ABSENSI '+monthName(m).toUpperCase()];
- if(isAdmin){for(const n of names())lines.push('@'+n+': '+fmt(sum(mine(n,m)))+' diamond (Hadir '+mine(n,m).length+', '+rincian(n,m)+')')}
+ if(isAdmin){for(const n of names())lines.push('@'+n+': '+fmt(sum(mine(n,m)))+' diamond (Hadir '+mine(n,m).length+', '+rincian(n,m)+')');lines.push('TOTAL KESELURUHAN: '+fmt(names().reduce((x,n)=>x+sum(mine(n,m)),0))+' diamond')}
  else{const l=catatan(user,m);lines.push('Host: @'+user,...l.map(([t,k,v])=>date(t)+': '+(k==='Hadir'?fmt(v):k)),'TOTAL: '+fmt(sum(mine(user,m)))+' diamond (Hadir '+mine(user,m).length+', '+rincian(user,m)+')')}
  window.open('https://wa.me/'+NOMOR_WA+'?text='+encodeURIComponent(lines.join('\n')),'_blank');
  write('absen-terkirim',[...new Set([...read('absen-terkirim',[]),sentKey(m)])]);drawArchive();
