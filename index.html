@@ -100,7 +100,7 @@ button:active{background:var(--blue);color:#fff;border-color:var(--sky)}
  <section class="card" id="weekbox"><h2>REKAP MINGGUAN</h2>
   <div class="row" style="justify-content:space-between"><button data-week="-7" aria-label="Minggu sebelumnya">‹</button><b id="range" style="font-size:13px"></b><button data-week="7" aria-label="Minggu berikutnya">›</button></div>
   <div class="scroll"><table id="hist"></table></div><small>Geser ke kiri atau kanan untuk pindah minggu.</small></section>
- <section class="card" id="arsipbox" hidden><h2>ARSIP BULANAN</h2><p id="remind" class="tip" style="margin-bottom:10px" hidden></p><div class="scroll"><table id="arsip"></table></div></section>
+ <section class="card" id="arsipbox" hidden><h2>ARSIP BULANAN</h2><p id="remind" class="tip" style="margin-bottom:10px" hidden></p><div class="scroll"><table id="arsip"></table></div><div id="preview" hidden></div></section>
  <section class="card"><h2>RIWAYAT PENGISIAN</h2><div class="scroll" style="max-height:260px;overflow-y:auto"><table id="log"></table></div></section>
 </div>
 </main>
@@ -184,17 +184,39 @@ function draw(){
 }
 const monthName=m=>new Date(m+'-01T12:00').toLocaleDateString('id-ID',{month:'long',year:'numeric'});
 const sentKey=m=>(isAdmin?'admin':user)+'|'+m;
+// Pratinjau absensi satu bulan sebelum dikirim atau diunduh
+let lihat='',rinci='';
+function tampilkan(){
+ const box=$('preview');box.textContent='';box.hidden=!lihat;
+ if(!lihat)return;
+ const m=lihat,sent=read('absen-terkirim',[]);
+ const judul=teks=>{const h=document.createElement('h2');h.textContent=teks;h.style.marginTop='14px';box.append(h)};
+ const tabel=(kepala,isi)=>{const d=document.createElement('div'),t=document.createElement('table');d.className='scroll';row(t,kepala,true);for(const r of isi)row(t,r);d.append(t);box.append(d);return t};
+ judul('REKAP '+monthName(m).toUpperCase());
+ const isi=names().map(n=>[button('@'+n,'rinci',n),mine(n,m).length,hitung(n,m,'Sakit'),hitung(n,m,'Izin'),hitung(n,m,'Absen'),fmt(sum(mine(n,m)))]);
+ isi.push(['TOTAL','','','','',fmt(names().reduce((x,n)=>x+sum(mine(n,m)),0))]);
+ const t=tabel(['NAMA','HADIR','SAKIT','IZIN','ABSEN','TOTAL DIAMOND'],isi);
+ t.rows[t.rows.length-1].style.fontWeight=800;
+ if(rinci&&names().includes(rinci)){
+  judul('ABSENSI @'+rinci.toUpperCase());
+  tabel(['TANGGAL','KETERANGAN','DIAMOND'],catatan(rinci,m).map(([tg,k,v])=>[date(tg),k,fmt(v)]));
+ }
+ const aksi=document.createElement('div');aksi.className='row';aksi.style.marginTop='12px';
+ aksi.append(button(sent.includes(sentKey(m))?'Kirim lagi':'Kirim WA','wa',m),button('Unduh','csv',m));
+ box.append(aksi);
+}
 function drawArchive(){
  $('arsipbox').hidden=!isAdmin;
- if(!isAdmin){$('arsip').textContent='';return}
+ if(!isAdmin){$('arsip').textContent='';lihat='';tampilkan();return}
  const who=isAdmin?names():[user],now=today().slice(0,7),sent=read('absen-terkirim',[]);
  const months=[...new Set(who.flatMap(n=>catatan(n,'').map(([t])=>t.slice(0,7))))].filter(m=>m<now).sort().reverse();
  $('arsip').textContent='';
- row($('arsip'),['BULAN','TOTAL DIAMOND','',''],true);
- for(const m of months)row($('arsip'),[monthName(m),fmt(who.reduce((x,n)=>x+sum(mine(n,m)),0)),button(sent.includes(sentKey(m))?'Kirim lagi':'Kirim WA','wa',m),button('Unduh','csv',m)]);
+ row($('arsip'),['BULAN','TOTAL DIAMOND',''],true);
+ for(const m of months)row($('arsip'),[monthName(m),fmt(who.reduce((x,n)=>x+sum(mine(n,m)),0)),button(m===lihat?'Tutup':'Tampilkan','lihat',m)]);
  if(!months.length)row($('arsip'),['Belum ada bulan sebelumnya','','']);
  const due=months.find(m=>!sent.includes(sentKey(m)));
- $('remind').hidden=!due;if(due)$('remind').textContent='Rekap '+monthName(due)+' belum dikirim. Tekan Kirim WA.';
+ $('remind').hidden=!due;if(due)$('remind').textContent='Rekap '+monthName(due)+' belum dikirim. Tekan Tampilkan, cek, lalu Kirim WA.';
+ tampilkan();
 }
 // Arsip berupa file Excel bergaris: lembar REKAP dan HARIAN
 function unduh(m){
@@ -221,20 +243,16 @@ function unduh(m){
  lembar('Harian','ABSENSI HARIAN',['NAMA','TANGGAL','HARI','KETERANGAN','DIAMOND'],harian,[20,15,11,14,12],false);
  XLSX.writeFile(wb,'absensi-'+(isAdmin?'semua':user.replace(/\W+/g,'-'))+'-'+m+'.xlsx');
 }
-// Tabel teks untuk WA: huruf sama lebar di antara tanda ```
-function tabelWA(m){
- const garis='-'.repeat(31);
- const baris=(n,h,s,i,a,d)=>n.slice(0,8).padEnd(9)+String(h).padStart(3)+String(s).padStart(3)+String(i).padStart(3)+String(a).padStart(3)+String(d).padStart(10);
- const r=names().map(n=>[n,mine(n,m).length,hitung(n,m,'Sakit'),hitung(n,m,'Izin'),hitung(n,m,'Absen'),sum(mine(n,m))]);
- const total=[1,2,3,4,5].map(i=>r.reduce((x,b)=>x+b[i],0));
- return ['```',baris('NAMA','H','S','I','A','DIAMOND'),garis,...r.map(b=>baris(...b.slice(0,5),fmt(b[5]))),garis,baris('TOTAL',...total.slice(0,4),fmt(total[4])),'```','H=Hadir S=Sakit I=Izin A=Absen'];
-}
-function sendWA(m){
- const lines=['REKAP ABSENSI '+monthName(m).toUpperCase()];
- if(isAdmin)lines.push(...tabelWA(m));
- else{const l=catatan(user,m);lines.push('Host: @'+user,...l.map(([t,k,v])=>date(t)+': '+(k==='Hadir'?fmt(v):k)),'TOTAL: '+fmt(sum(mine(user,m)))+' diamond (Hadir '+mine(user,m).length+', '+rincian(user,m)+')')}
- window.open('https://wa.me/'+NOMOR_WA+'?text='+encodeURIComponent(lines.join('\n')),'_blank');
- write('absen-terkirim',[...new Set([...read('absen-terkirim',[]),sentKey(m)])]);drawArchive();
+// Server membuat tabel di Google Sheets, lalu link-nya dikirim lewat WA
+async function sendWA(m){
+ const w=window.open('','_blank'); // dibuka sebelum menunggu server agar tidak diblokir
+ try{
+  const r=await api({aksi:'arsip',bulan:m,judul:monthName(m),pass});
+  if(!r.ok||!r.url)throw new Error(r.pesan||'Apps Script belum diperbarui.');
+  const url='https://wa.me/'+NOMOR_WA+'?text='+encodeURIComponent('REKAP ABSENSI '+monthName(m).toUpperCase()+'\nBuka tabel di Google Sheets:\n'+r.url);
+  if(w)w.location=url;else location.href=url;
+  write('absen-terkirim',[...new Set([...read('absen-terkirim',[]),sentKey(m)])]);drawArchive();
+ }catch(e){if(w)w.close();alert('Gagal membuat tabel: '+e.message)}
 }
 // Minggu dimulai hari Senin
 let week='';
@@ -354,6 +372,8 @@ $('app').addEventListener('click',e=>{
  const s=e.target.dataset;
  if(s.del)hapus(s.del);
  if(s.target){const v=prompt('Target diamond bulanan @'+s.target,target(s.target));if(v!==null)ubahDaftar({aksi:'target',daftar:[s.target],nilai:num(v)}).then(ok=>{if(ok)draw()})}
+ if(s.lihat){lihat=lihat===s.lihat?'':s.lihat;rinci='';drawArchive()}
+ if(s.rinci){rinci=rinci===s.rinci?'':s.rinci;tampilkan()}
  if(s.wa)sendWA(s.wa);
  if(s.csv)unduh(s.csv);
  if(s.week)move(+s.week);
