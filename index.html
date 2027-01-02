@@ -93,6 +93,7 @@ button:active{background:var(--blue);color:#fff;border-color:var(--sky)}
    <label for="hari">HARI</label><input id="hari" readonly>
    <label for="ket">KETERANGAN</label><select id="ket" style="width:100%;padding:11px;border-radius:10px;background:#20252d;color:#fff;border:1px solid var(--line);font:inherit"><option value="">Hadir</option><option>Izin</option><option>Sakit</option><option>Absen</option></select>
    <label for="dm">DIAMOND HARI INI</label><input id="dm" inputmode="numeric" placeholder="0">
+   <button class="main" id="dsimpan">Simpan</button>
    <small id="ok" role="status" style="margin-top:10px">Tersimpan otomatis</small></section>
   <section class="card" id="sum"><h2>TOTAL DIAMOND BULAN INI</h2>
    <div class="total"><span id="total">0</span><small id="days"></small></div></section>
@@ -268,7 +269,7 @@ function flush(){
  log.unshift({n,t,v:data[n]?.[t]??null,k:ket[n]?.[t],at:new Date().toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'medium'})});
  write('absen-log',log);antre(n,t,ket[n]?.[t]??data[n]?.[t]??null);kirim();draw();
 }
-function fill(){week=monday($('tgl').value||today());const v=data[user]?.[$('tgl').value];$('dm').value=v===undefined?'':fmt(v);const st=ket[user]?.[$('tgl').value]||'';$('ket').value=st;$('ket').disabled=!user;$('dm').disabled=!user||!!st;draw()}
+function fill(){week=monday($('tgl').value||today());const v=data[user]?.[$('tgl').value];$('dm').value=v===undefined?'':fmt(v);const st=ket[user]?.[$('tgl').value]||'';$('ket').value=st;$('ket').disabled=!user;$('dm').disabled=$('dsimpan').disabled=!user||!!st;draw()}
 function tab(a){adminTab=a;$('tabA').className=a?'on':'';$('tabH').className=a?'':'on';$('lbl').textContent=a?'PASSWORD ADMIN':'NAMA TERDAFTAR';$('who').type=a?'password':'text';$('who').value=$('msg').textContent='';}
 function show(inside){$('login').hidden=inside;$('app').hidden=!inside;$('out').hidden=!inside}
 async function login(){
@@ -333,6 +334,7 @@ $('dm').oninput=()=>{
  write('absen-data',data);$('ok').textContent='Menyimpan...';
  draw();
 };
+$('dsimpan').onclick=()=>{flush();$('ok').textContent='Menyimpan...';kirim()};
 $('dm').onblur=flush;$('dm').onkeydown=e=>{if(e.key==='Enter')flush()};
 addEventListener('pagehide',flush);
 let start=null;
