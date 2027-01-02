@@ -99,7 +99,7 @@ button:active{background:var(--blue);color:#fff;border-color:var(--sky)}
  <section class="card" id="weekbox"><h2>REKAP MINGGUAN</h2>
   <div class="row" style="justify-content:space-between"><button data-week="-7" aria-label="Minggu sebelumnya">‹</button><b id="range" style="font-size:13px"></b><button data-week="7" aria-label="Minggu berikutnya">›</button></div>
   <div class="scroll"><table id="hist"></table></div><small>Geser ke kiri atau kanan untuk pindah minggu.</small></section>
- <section class="card"><h2>ARSIP BULANAN</h2><p id="remind" class="tip" style="margin-bottom:10px" hidden></p><div class="scroll"><table id="arsip"></table></div></section>
+ <section class="card" id="arsipbox" hidden><h2>ARSIP BULANAN</h2><p id="remind" class="tip" style="margin-bottom:10px" hidden></p><div class="scroll"><table id="arsip"></table></div></section>
  <section class="card"><h2>RIWAYAT PENGISIAN</h2><div class="scroll" style="max-height:260px;overflow-y:auto"><table id="log"></table></div></section>
 </div>
 </main>
@@ -184,6 +184,8 @@ function draw(){
 const monthName=m=>new Date(m+'-01T12:00').toLocaleDateString('id-ID',{month:'long',year:'numeric'});
 const sentKey=m=>(isAdmin?'admin':user)+'|'+m;
 function drawArchive(){
+ $('arsipbox').hidden=!isAdmin;
+ if(!isAdmin){$('arsip').textContent='';return}
  const who=isAdmin?names():[user],now=today().slice(0,7),sent=read('absen-terkirim',[]);
  const months=[...new Set(who.flatMap(n=>catatan(n,'').map(([t])=>t.slice(0,7))))].filter(m=>m<now).sort().reverse();
  $('arsip').textContent='';
