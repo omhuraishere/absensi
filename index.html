@@ -64,6 +64,7 @@ button:active{background:var(--blue);color:#fff;border-color:var(--sky)}
 #hist tr.sel td{background:#58aaff33}
 #hist tr.sel button,#recap button.on{background:var(--blue);color:#fff}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
 </head>
 <body>
 <main>
@@ -195,23 +196,42 @@ function drawArchive(){
  const due=months.find(m=>!sent.includes(sentKey(m)));
  $('remind').hidden=!due;if(due)$('remind').textContent='Rekap '+monthName(due)+' belum dikirim. Tekan Kirim WA.';
 }
-// Lembar sheet (CSV) untuk Excel atau Google Sheets
+// Arsip berupa file Excel bergaris: lembar REKAP dan HARIAN
 function unduh(m){
- const rows=[['NAMA','TANGGAL','HARI','KETERANGAN','DIAMOND']];
- for(const n of isAdmin?names():[user]){
-  const nama=n.replace(/^[=+\-@\t]+/,'').replace(/[;"\r\n]/g,' '),l=catatan(n,m);
-  if(!l.length)continue;
-  for(const [t,k,v] of l)rows.push([nama,t,day(t),k,v]);
-  rows.push([nama,'TOTAL',mine(n,m).length+' hari hadir',rincian(n,m),sum(mine(n,m))]);
+ if(!window.XLSX){alert('Pembuat Excel belum termuat. Cek internet lalu muat ulang halaman.');return}
+ const orang=(isAdmin?names():[user]).filter(n=>catatan(n,m).length);
+ const rekap=orang.map(n=>['@'+n,mine(n,m).length,hitung(n,m,'Sakit'),hitung(n,m,'Izin'),hitung(n,m,'Absen'),sum(mine(n,m))]);
+ rekap.push(['TOTAL',...[1,2,3,4,5].map(i=>rekap.reduce((x,r)=>x+r[i],0))]);
+ const harian=orang.flatMap(n=>catatan(n,m).map(([t,k,v])=>['@'+n,date(t),day(t),k,v]));
+ const wb=XLSX.utils.book_new(),garis={style:'thin',color:{rgb:'999999'}};
+ function lembar(nama,judul,kepala,isi,lebar,adaTotal){
+  const ws=XLSX.utils.aoa_to_sheet([[judul+' '+monthName(m).toUpperCase()],[],kepala,...isi]);
+  ws['!cols']=lebar.map(wch=>({wch}));
+  ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:kepala.length-1}}];
+  ws.A1.s={font:{bold:true,sz:14},alignment:{horizontal:'center'}};
+  for(let r=2;r<isi.length+3;r++)for(let c=0;c<kepala.length;c++){
+   const sel=ws[XLSX.utils.encode_cell({r,c})],tebal=r===2||(adaTotal&&r===isi.length+2);
+   sel.s={border:{top:garis,bottom:garis,left:garis,right:garis},font:{bold:tebal},alignment:{horizontal:r===2?'center':sel.t==='n'?'right':'left'}};
+   if(tebal)sel.s.fill={fgColor:{rgb:r===2?'FFD966':'EEEEEE'}};
+   if(sel.t==='n')sel.z='#,##0';
+  }
+  XLSX.utils.book_append_sheet(wb,ws,nama);
  }
- const a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
- a.download='absensi-'+(isAdmin?'semua':user.replace(/\W+/g,'-'))+'-'+m+'.csv';
- document.body.append(a);a.click();a.remove();
+ lembar('Rekap','REKAP ABSENSI',['NAMA','HADIR','SAKIT','IZIN','ABSEN','TOTAL DIAMOND'],rekap,[20,9,9,9,9,18],true);
+ lembar('Harian','ABSENSI HARIAN',['NAMA','TANGGAL','HARI','KETERANGAN','DIAMOND'],harian,[20,15,11,14,12],false);
+ XLSX.writeFile(wb,'absensi-'+(isAdmin?'semua':user.replace(/\W+/g,'-'))+'-'+m+'.xlsx');
+}
+// Tabel teks untuk WA: huruf sama lebar di antara tanda ```
+function tabelWA(m){
+ const garis='-'.repeat(31);
+ const baris=(n,h,s,i,a,d)=>n.slice(0,8).padEnd(9)+String(h).padStart(3)+String(s).padStart(3)+String(i).padStart(3)+String(a).padStart(3)+String(d).padStart(10);
+ const r=names().map(n=>[n,mine(n,m).length,hitung(n,m,'Sakit'),hitung(n,m,'Izin'),hitung(n,m,'Absen'),sum(mine(n,m))]);
+ const total=[1,2,3,4,5].map(i=>r.reduce((x,b)=>x+b[i],0));
+ return ['```',baris('NAMA','H','S','I','A','DIAMOND'),garis,...r.map(b=>baris(...b.slice(0,5),fmt(b[5]))),garis,baris('TOTAL',...total.slice(0,4),fmt(total[4])),'```','H=Hadir S=Sakit I=Izin A=Absen'];
 }
 function sendWA(m){
  const lines=['REKAP ABSENSI '+monthName(m).toUpperCase()];
- if(isAdmin){for(const n of names())lines.push('@'+n+': '+fmt(sum(mine(n,m)))+' diamond (Hadir '+mine(n,m).length+', '+rincian(n,m)+')');lines.push('TOTAL KESELURUHAN: '+fmt(names().reduce((x,n)=>x+sum(mine(n,m)),0))+' diamond')}
+ if(isAdmin)lines.push(...tabelWA(m));
  else{const l=catatan(user,m);lines.push('Host: @'+user,...l.map(([t,k,v])=>date(t)+': '+(k==='Hadir'?fmt(v):k)),'TOTAL: '+fmt(sum(mine(user,m)))+' diamond (Hadir '+mine(user,m).length+', '+rincian(user,m)+')')}
  window.open('https://wa.me/'+NOMOR_WA+'?text='+encodeURIComponent(lines.join('\n')),'_blank');
  write('absen-terkirim',[...new Set([...read('absen-terkirim',[]),sentKey(m)])]);drawArchive();
